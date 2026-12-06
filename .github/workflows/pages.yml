@@ -1,0 +1,62 @@
+name: Build Reseeded WASM and deploy to GitHub Pages
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [reseeded]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # reseeded_patch_v2.patch lives in the repo root; applied here so no local patching is needed.
+      # Skipped if the patch is already applied (e.g. you committed the patched source).
+      - name: Apply Reseeded patch
+        run: |
+          if patch -p1 --dry-run -s < reseeded_patch_v2.patch > /dev/null 2>&1; then
+            patch -p1 < reseeded_patch_v2.patch
+          else
+            echo "Patch does not apply cleanly (already applied?); continuing."
+          fi
+
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: latest
+
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - name: Build WASM
+        run: ./wasm/build-wasm.sh --deps
+
+      - name: Assemble site
+        run: |
+          mkdir site
+          cp build-wasm/pvz-portable.* site/
+          cp build-wasm/pvz-portable.html site/index.html
+          touch site/.nojekyll
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
