@@ -1,0 +1,493 @@
+diff --git a/src/Lawn/Plant.cpp b/src/Lawn/Plant.cpp
+index ad49211..531a9be 100644
+--- a/src/Lawn/Plant.cpp
++++ b/src/Lawn/Plant.cpp
+@@ -46,7 +46,7 @@
+ #include <algorithm>
+ #include <format>
+ 
+-constinit const PlantDefinition gPlantDefs[SeedType::NUM_SEED_TYPES] = {
++constinit PlantDefinition gPlantDefs[SeedType::NUM_SEED_TYPES] = {
+ 	{ .mSeedType = SeedType::SEED_PEASHOOTER,        .mPlantImage = nullptr, .mReanimationType = ReanimationType::REANIM_PEASHOOTER,    .mPacketIndex = 0,  .mSeedCost = 100, .mRefreshTime = 750,    .mSubClass = PlantSubClass::SUBCLASS_SHOOTER, .mLaunchRate = 150,  .mPlantName = "PEASHOOTER" },
+ 	{ .mSeedType = SeedType::SEED_SUNFLOWER,         .mPlantImage = nullptr, .mReanimationType = ReanimationType::REANIM_SUNFLOWER,     .mPacketIndex = 1,  .mSeedCost = 50,  .mRefreshTime = 750,    .mSubClass = PlantSubClass::SUBCLASS_NORMAL,  .mLaunchRate = 2500, .mPlantName = "SUNFLOWER" },
+ 	{ .mSeedType = SeedType::SEED_CHERRYBOMB,        .mPlantImage = nullptr, .mReanimationType = ReanimationType::REANIM_CHERRYBOMB,    .mPacketIndex = 3,  .mSeedCost = 150, .mRefreshTime = 5000,   .mSubClass = PlantSubClass::SUBCLASS_NORMAL,  .mLaunchRate = 0,    .mPlantName = "CHERRY_BOMB" },
+@@ -5229,3 +5229,78 @@ void Plant::PlayIdleAnim(float theRate)
+ 		}
+ 	}
+ }
++
++// ---------------------------------------------------------------------------------------------
++// PvZ Reseeded support: seed cost / recharge / fire-rate table, read from the patched Reseeded
++// executable's plant table. Only applied when a Reseeded main.pak is detected (see LawnApp.cpp).
++// Units match PlantDefinition: mRefreshTime and mLaunchRate are in centiseconds (750 = 7.5s).
++// ---------------------------------------------------------------------------------------------
++bool gReseededMode = false;
++
++struct ReseededPlantTuning { SeedType mSeedType; int mSeedCost; int mRefreshTime; int mLaunchRate; };
++static const ReseededPlantTuning gReseededPlantTuning[] = {
++	{ SeedType::SEED_PEASHOOTER, 125, 750, 95 }, // PEASHOOTER
++	{ SeedType::SEED_SUNFLOWER, 25, 450, 3500 }, // SUNFLOWER
++	{ SeedType::SEED_CHERRYBOMB, 250, 2500, 0 }, // CHERRY_BOMB
++	{ SeedType::SEED_WALLNUT, 25, 750, 0 }, // WALL_NUT
++	{ SeedType::SEED_POTATOMINE, 50, 3000, 0 }, // POTATO_MINE
++	{ SeedType::SEED_SNOWPEA, 200, 2000, 100 }, // SNOW_PEA
++	{ SeedType::SEED_CHOMPER, 250, 2100, 0 }, // CHOMPER
++	{ SeedType::SEED_REPEATER, 275, 1800, 95 }, // REPEATER
++	{ SeedType::SEED_PUFFSHROOM, 25, 1000, 130 }, // PUFF_SHROOM
++	{ SeedType::SEED_SUNSHROOM, 50, 2000, 1250 }, // SUN_SHROOM
++	{ SeedType::SEED_FUMESHROOM, 200, 1200, 700 }, // FUME_SHROOM
++	{ SeedType::SEED_GRAVEBUSTER, 25, 3000, 0 }, // GRAVE_BUSTER
++	{ SeedType::SEED_HYPNOSHROOM, 125, 2500, 0 }, // HYPNO_SHROOM
++	{ SeedType::SEED_SCAREDYSHROOM, 150, 2500, 50 }, // SCAREDY_SHROOM
++	{ SeedType::SEED_ICESHROOM, 150, 5000, 0 }, // ICE_SHROOM
++	{ SeedType::SEED_DOOMSHROOM, 175, 10500, 0 }, // DOOM_SHROOM
++	{ SeedType::SEED_LILYPAD, 75, 500, 0 }, // LILY_PAD
++	{ SeedType::SEED_SQUASH, 50, 1100, 0 }, // SQUASH
++	{ SeedType::SEED_TANGLEKELP, 75, 1500, 0 }, // TANGLE_KELP
++	{ SeedType::SEED_THREEPEATER, 750, 3500, 49 }, // THREEPEATER
++	{ SeedType::SEED_JALAPENO, 175, 3500, 0 }, // JALAPENO
++	{ SeedType::SEED_SPIKEWEED, 150, 8500, 0 }, // SPIKEWEED
++	{ SeedType::SEED_TORCHWOOD, 275, 6000, 0 }, // TORCHWOOD
++	{ SeedType::SEED_TALLNUT, 200, 4000, 0 }, // TALL_NUT
++	{ SeedType::SEED_SEASHROOM, 75, 3000, 100 }, // SEA_SHROOM
++	{ SeedType::SEED_PLANTERN, 50, 750, 2500 }, // PLANTERN
++	{ SeedType::SEED_BLOVER, 175, 3000, 0 }, // BLOVER
++	{ SeedType::SEED_SPLITPEA, 50, 1200, 85 }, // SPLIT_PEA
++	{ SeedType::SEED_CACTUS, 175, 2500, 150 }, // CACTUS
++	{ SeedType::SEED_STARFRUIT, 375, 1700, 200 }, // STARFRUIT
++	{ SeedType::SEED_PUMPKINSHELL, 75, 2000, 0 }, // PUMPKIN
++	{ SeedType::SEED_MAGNETSHROOM, 100, 2000, 0 }, // MAGNET_SHROOM
++	{ SeedType::SEED_CABBAGEPULT, 200, 850, 175 }, // CABBAGE_PULT
++	{ SeedType::SEED_FLOWERPOT, 50, 500, 0 }, // FLOWER_POT
++	{ SeedType::SEED_KERNELPULT, 175, 2000, 225 }, // KERNEL_PULT
++	{ SeedType::SEED_INSTANT_COFFEE, 0, 1500, 0 }, // COFFEE_BEAN
++	{ SeedType::SEED_GARLIC, 50, 3000, 0 }, // GARLIC
++	{ SeedType::SEED_UMBRELLA, 125, 1500, 0 }, // UMBRELLA_LEAF
++	{ SeedType::SEED_MARIGOLD, 75, 9000, 200 }, // MARIGOLD
++	{ SeedType::SEED_MELONPULT, 500, 3000, 600 }, // MELON_PULT
++	{ SeedType::SEED_GATLINGPEA, 275, 1200, 150 }, // GATLING_PEA
++	{ SeedType::SEED_TWINSUNFLOWER, 125, 4500, 3500 }, // TWIN_SUNFLOWER
++	{ SeedType::SEED_GLOOMSHROOM, 150, 7500, 200 }, // GLOOM_SHROOM
++	{ SeedType::SEED_CATTAIL, 300, 6500, 133 }, // CATTAIL
++	{ SeedType::SEED_WINTERMELON, 500, 18000, 300 }, // WINTER_MELON
++	{ SeedType::SEED_GOLD_MAGNET, 175, 12000, 0 }, // GOLD_MAGNET
++	{ SeedType::SEED_SPIKEROCK, 175, 9000, 200 }, // SPIKEROCK
++	{ SeedType::SEED_COBCANNON, 1200, 24000, 600 }, // COB_CANNON
++	{ SeedType::SEED_IMITATER, 125, 500, 0 }, // IMITATER
++	{ SeedType::SEED_LEFTPEATER, 150, 1200, 95 }, // SPLIT_PEA
++};
++
++void ApplyReseededPlantTuning()
++{
++	gReseededMode = true;
++	for (const ReseededPlantTuning& aTune : gReseededPlantTuning)
++	{
++		PlantDefinition& aDef = gPlantDefs[aTune.mSeedType];
++		aDef.mSeedCost = aTune.mSeedCost;
++		aDef.mRefreshTime = aTune.mRefreshTime;
++		// Only change the launch rate of plants that already have one (keeps non-shooters unchanged)
++		if (aDef.mLaunchRate != 0 || aTune.mLaunchRate != 0)
++			aDef.mLaunchRate = aTune.mLaunchRate;
++	}
++}
+diff --git a/src/Lawn/Plant.h b/src/Lawn/Plant.h
+index a6afb40..d2048e7 100644
+--- a/src/Lawn/Plant.h
++++ b/src/Lawn/Plant.h
+@@ -342,7 +342,9 @@ public:
+ 	int                     mLaunchRate;
+ 	const char*         mPlantName;
+ };
+-extern const PlantDefinition gPlantDefs[SeedType::NUM_SEED_TYPES];
++extern PlantDefinition gPlantDefs[SeedType::NUM_SEED_TYPES];
++extern bool gReseededMode;
++void ApplyReseededPlantTuning();
+ 
+ const PlantDefinition& GetPlantDefinition(SeedType theSeedType);
+ 
+diff --git a/src/Lawn/Widget/AchievementsScreen.cpp b/src/Lawn/Widget/AchievementsScreen.cpp
+index 770a457..3f96a02 100644
+--- a/src/Lawn/Widget/AchievementsScreen.cpp
++++ b/src/Lawn/Widget/AchievementsScreen.cpp
+@@ -67,13 +67,13 @@ constinit const AchievementItem gAchievementList[MAX_ACHIEVEMENTS] = {
+ AchievementsWidget::AchievementsWidget(LawnApp* theApp) {
+ 	mApp = theApp;
+ 	mWidth = 800;
+-	mHeight = IMAGE_ACHEESEMENTS_CHINA->mHeight + IMAGE_SELECTORSCREEN_ACHIEVEMENTS_BG->mHeight + 15700;
++	mHeight = (IMAGE_ACHEESEMENTS_CHINA ? IMAGE_ACHEESEMENTS_CHINA->mHeight : 0) + (IMAGE_SELECTORSCREEN_ACHIEVEMENTS_BG ? IMAGE_SELECTORSCREEN_ACHIEVEMENTS_BG->mHeight : 0) + 15700;
+ 	mScrollDirection = -1;
+ 	mScrollValue = 0;
+ 	mDefaultScrollValue = 30;
+ 	mScrollDecay = 1;
+ 	mDidPressMoreButton = false;
+-	mMoreRockRect = Rect(710, 470, IMAGE_ACHEESEMENTS_MORE_ROCK->mWidth - 25, IMAGE_ACHEESEMENTS_MORE_ROCK->mHeight - 50);
++	mMoreRockRect = IMAGE_ACHEESEMENTS_MORE_ROCK ? Rect(710, 470, IMAGE_ACHEESEMENTS_MORE_ROCK->mWidth - 25, IMAGE_ACHEESEMENTS_MORE_ROCK->mHeight - 50) : Rect(710, 470, 0, 0);
+ }
+ 
+ AchievementsWidget::~AchievementsWidget() {
+@@ -109,7 +109,7 @@ void AchievementsWidget::Update() {
+ void AchievementsWidget::Draw(Graphics* g) {
+ 	g->DrawImage(IMAGE_SELECTORSCREEN_ACHIEVEMENTS_BG, 0, 0);
+ 
+-	int aHeight = IMAGE_SELECTORSCREEN_ACHIEVEMENTS_BG->mHeight;
++	int aHeight = IMAGE_SELECTORSCREEN_ACHIEVEMENTS_BG ? IMAGE_SELECTORSCREEN_ACHIEVEMENTS_BG->mHeight : 1;
+ 	for (int i = 1; i <= 70; i++)
+ 		g->DrawImage(IMAGE_ACHEESEMENTS_HOLE_TILE, 0, aHeight * i);
+ 
+@@ -120,7 +120,8 @@ void AchievementsWidget::Draw(Graphics* g) {
+ 	g->DrawImage(IMAGE_ACHEESEMENTS_PIPE, 0, 9000);
+ 	g->DrawImage(IMAGE_ACHEESEMENTS_ZUMA, 0, 11250);
+ 
+-	g->DrawImage(IMAGE_ACHEESEMENTS_CHINA, 0, mHeight - IMAGE_ACHEESEMENTS_CHINA->mHeight - /*50*/ 650);
++	if (IMAGE_ACHEESEMENTS_CHINA)
++		g->DrawImage(IMAGE_ACHEESEMENTS_CHINA, 0, mHeight - IMAGE_ACHEESEMENTS_CHINA->mHeight - /*50*/ 650);
+ 
+ 	if (aBackButtonRect.Contains(mWidgetManager->mLastMouseX - mX, mWidgetManager->mLastMouseY - mY))
+ 		g->DrawImage(IMAGE_ACHEESEMENTS_BACK_HIGHLIGHT, 128, 55);
+diff --git a/src/Lawn/Widget/GameSelector.cpp b/src/Lawn/Widget/GameSelector.cpp
+index f1561a8..8267af8 100644
+--- a/src/Lawn/Widget/GameSelector.cpp
++++ b/src/Lawn/Widget/GameSelector.cpp
+@@ -65,7 +65,9 @@ GameSelectorOverlay::GameSelectorOverlay(GameSelector* theGameSelector)
+ 
+ GameSelector::GameSelector(LawnApp* theApp)
+ {
+-	mLoadedResourceNames.push_back("DelayLoad_Zombatar");
++	// Reseeded removes the Zombatar resource group; only load it if resources.xml still defines it
++	if (theApp->mResourceManager->mResGroupMap.count("DelayLoad_Zombatar"))
++		mLoadedResourceNames.push_back("DelayLoad_Zombatar");
+ 	mLoadedResourceNames.push_back("DelayLoad_Almanac");
+ 
+ 	for (std::string& resource : mLoadedResourceNames)
+@@ -1378,6 +1380,9 @@ void GameSelector::ShowZombatarScreen()
+ {
+ 	if (!mZombatarWidget)
+ 		return;
++	// Modded paks (e.g. PvZ Reseeded) remove Zombatar art; do nothing instead of crashing.
++	if (!mApp->mResourceManager->mResGroupMap.count("DelayLoad_Zombatar"))
++		return;
+ 	if (mApp->mPlayerInfo && !mApp->mPlayerInfo->mZombatarAccepted)
+ 		mApp->ShowZombatarTOS();
+ 	else
+diff --git a/src/LawnApp.cpp b/src/LawnApp.cpp
+index 9c4f730..42fa52c 100644
+--- a/src/LawnApp.cpp
++++ b/src/LawnApp.cpp
+@@ -1186,6 +1186,28 @@ void LawnApp::Init()
+ 		return;
+ 	}
+ 
++	// Modded paks such as PvZ Reseeded rename/drop some resource IDs (Zombatar, QuickPlay, old achievement
++	// art). Alias renamed ones and tolerate the rest so one missing ID doesn't fail a whole resource group.
++	{
++		mResourceManager->AddIdAlias("IMAGE_SELECTORSCREEN_ACHIEVEMENTS_BG", "IMAGE_ACHIEVEMENT_SELECTOR_TILE");
++		mResourceManager->AddIdAlias("IMAGE_SELECTORSCREEN_ACHIEVEMENTS_PEDESTAL", "IMAGE_ACHIEVEMENT_BUTTON");
++		mResourceManager->AddIdAlias("IMAGE_SELECTORSCREEN_ACHIEVEMENTS_PEDESTAL_PRESS", "IMAGE_ACHIEVEMENT_HIGHLIGHT");
++		mResourceManager->AddIdAlias("IMAGE_ACHEESEMENTS_CHINA", "IMAGE_ACHIEVEMENT_TILE_CHINA");
++		mResourceManager->AddIdAlias("IMAGE_ACHEESEMENTS_HOLE_TILE", "IMAGE_ACHIEVEMENT_TILE");
++		mResourceManager->AddIdAlias("IMAGE_ACHEESEMENTS_ICONS", "IMAGE_ACHIEVEMENTS_PORTRAITS");
++		mResourceManager->AddIdAlias("IMAGE_ACHEESEMENTS_BACK_HIGHLIGHT", "IMAGE_ACHIEVEMENT_BACK_GLOW");
++		mResourceManager->AddIdAlias("IMAGE_ACHEESEMENTS_MORE_ROCK", "IMAGE_ACHIEVEMENT_ROCK");
++		mResourceManager->AddIdAlias("IMAGE_ACHEESEMENTS_MORE_BUTTON", "IMAGE_ACHIEVEMENT_MORE");
++		mResourceManager->AddIdAlias("IMAGE_ACHEESEMENTS_MORE_BUTTON_HIGHLIGHT", "IMAGE_ACHIEVEMENT_MORE_HIGHLIGHT");
++		mResourceManager->AddIdAlias("IMAGE_ACHEESEMENTS_TOP_BUTTON", "IMAGE_ACHIEVEMENT_TOP");
++		mResourceManager->AddIdAlias("IMAGE_ACHEESEMENTS_TOP_BUTTON_HIGHLIGHT", "IMAGE_ACHIEVEMENT_TOP_HIGHLIGHT");
++		mResourceManager->SetTolerateMissingResources(true);
++
++		// Detect a PvZ Reseeded pak (it adds resource groups vanilla does not have) and apply its plant stats
++		if (mResourceManager->mResGroupMap.count("DelayLoad_Achievements") || mResourceManager->mResGroupMap.count("DelayLoad_QuickPlay"))
++			ApplyReseededPlantTuning();
++	}
++
+ 	if (!PvzpLoadResources("Init"))
+ 	{
+ 		return;
+diff --git a/src/SexyAppFramework/graphics/Graphics.cpp b/src/SexyAppFramework/graphics/Graphics.cpp
+index 760f74a..3d85d03 100644
+--- a/src/SexyAppFramework/graphics/Graphics.cpp
++++ b/src/SexyAppFramework/graphics/Graphics.cpp
+@@ -321,6 +321,9 @@ void Graphics::DrawString(std::string_view theString, int theX, int theY)
+ 
+ void Graphics::DrawImage(Sexy::Image* theImage, int theX, int theY)
+ {
++	if (theImage == nullptr)
++		return; // tolerate missing resources (modded paks)
++
+ 	if (mScaleX!=1 || mScaleY!=1)
+ 	{
+ 		DrawImage(theImage,theX,theY,Rect(0,0,theImage->mWidth,theImage->mHeight));
+@@ -339,6 +342,9 @@ void Graphics::DrawImage(Sexy::Image* theImage, int theX, int theY)
+ 
+ void Graphics::DrawImage(Image* theImage, int theX, int theY, const Rect& theSrcRect)
+ {
++	if (theImage == nullptr)
++		return; // tolerate missing resources (modded paks)
++
+ 	DBG_ASSERTE(theSrcRect.mX + theSrcRect.mWidth <= theImage->GetWidth());
+ 	DBG_ASSERTE(theSrcRect.mY + theSrcRect.mHeight <= theImage->GetHeight());
+ 
+@@ -365,11 +371,17 @@ void Graphics::DrawImage(Image* theImage, int theX, int theY, const Rect& theSrc
+ 
+ void Graphics::DrawImageMirror(Image* theImage, int theX, int theY, bool mirror)
+ {
++	if (theImage == nullptr)
++		return; // tolerate missing resources (modded paks)
++
+ 	DrawImageMirror(theImage,theX,theY,Rect(0,0,theImage->mWidth,theImage->mHeight),mirror);
+ }
+ 
+ void Graphics::DrawImageMirror(Image* theImage, int theX, int theY, const Rect& theSrcRect, bool mirror)
+ {
++	if (theImage == nullptr)
++		return; // tolerate missing resources (modded paks)
++
+ 	if (!mirror)
+ 	{
+ 		DrawImage(theImage, theX, theY, theSrcRect);
+@@ -400,6 +412,9 @@ void Graphics::DrawImageMirror(Image* theImage, int theX, int theY, const Rect&
+ 
+ void Graphics::DrawImageMirror(Image* theImage, const Rect& theDestRect, const Rect& theSrcRect, bool mirror)
+ {
++	if (theImage == nullptr)
++		return; // tolerate missing resources (modded paks)
++
+ 	if (!mirror)
+ 	{
+ 		DrawImage(theImage,theDestRect,theSrcRect);
+@@ -414,6 +429,9 @@ void Graphics::DrawImageMirror(Image* theImage, const Rect& theDestRect, const R
+ 
+ void Graphics::DrawImage(Image* theImage, int theX, int theY, int theStretchedWidth, int theStretchedHeight)
+ {
++	if (theImage == nullptr)
++		return; // tolerate missing resources (modded paks)
++
+ 	Rect aDestRect = Rect(theX + mTransX, theY + mTransY, theStretchedWidth, theStretchedHeight);
+ 	Rect aSrcRect = Rect(0, 0, theImage->mWidth, theImage->mHeight);
+ 
+@@ -422,6 +440,9 @@ void Graphics::DrawImage(Image* theImage, int theX, int theY, int theStretchedWi
+ 
+ void Graphics::DrawImage(Image* theImage, const Rect& theDestRect, const Rect& theSrcRect)
+ {
++	if (theImage == nullptr)
++		return; // tolerate missing resources (modded paks)
++
+ 	Rect aDestRect = Rect(theDestRect.mX + mTransX, theDestRect.mY + mTransY, theDestRect.mWidth, theDestRect.mHeight);
+ 
+ 	mDestImage->StretchBlt(theImage, aDestRect, theSrcRect, mClipRect, mColorizeImages ? mColor : Color::White, mDrawMode, mFastStretch);
+@@ -429,6 +450,9 @@ void Graphics::DrawImage(Image* theImage, const Rect& theDestRect, const Rect& t
+ 
+ void Graphics::DrawImageF(Image* theImage, float theX, float theY)
+ {
++	if (theImage == nullptr)
++		return; // tolerate missing resources (modded paks)
++
+ 	theX += mTransX;
+ 	theY += mTransY;
+ 
+@@ -438,6 +462,9 @@ void Graphics::DrawImageF(Image* theImage, float theX, float theY)
+ 
+ void Graphics::DrawImageF(Image* theImage, float theX, float theY, const Rect& theSrcRect)
+ {
++	if (theImage == nullptr)
++		return; // tolerate missing resources (modded paks)
++
+ 	DBG_ASSERTE(theSrcRect.mX + theSrcRect.mWidth <= theImage->GetWidth());
+ 	DBG_ASSERTE(theSrcRect.mY + theSrcRect.mHeight <= theImage->GetHeight());
+ 
+@@ -449,6 +476,9 @@ void Graphics::DrawImageF(Image* theImage, float theX, float theY, const Rect& t
+ 
+ void Graphics::DrawImageRotated(Image* theImage, int theX, int theY, double theRot, const Rect *theSrcRect)
+ {
++	if (theImage == nullptr)
++		return; // tolerate missing resources (modded paks)
++
+ 	if (theSrcRect == nullptr)
+ 	{
+ 		int aRotCenterX = theImage->GetWidth() / 2;
+@@ -467,6 +497,9 @@ void Graphics::DrawImageRotated(Image* theImage, int theX, int theY, double theR
+ 
+ void Graphics::DrawImageRotatedF(Image* theImage, float theX, float theY, double theRot, const Rect *theSrcRect)
+ {
++	if (theImage == nullptr)
++		return; // tolerate missing resources (modded paks)
++
+ 	if (theSrcRect == nullptr)
+ 	{
+ 		float aRotCenterX = theImage->GetWidth() / 2.0f;
+@@ -485,11 +518,17 @@ void Graphics::DrawImageRotatedF(Image* theImage, float theX, float theY, double
+ 
+ void Graphics::DrawImageRotated(Image* theImage, int theX, int theY, double theRot, int theRotCenterX, int theRotCenterY, const Rect *theSrcRect)
+ {
++	if (theImage == nullptr)
++		return; // tolerate missing resources (modded paks)
++
+ 	DrawImageRotatedF(theImage,theX,theY,theRot,theRotCenterX,theRotCenterY,theSrcRect);
+ }
+ 
+ void Graphics::DrawImageRotatedF(Image* theImage, float theX, float theY, double theRot, float theRotCenterX, float theRotCenterY, const Rect *theSrcRect)
+ {
++	if (theImage == nullptr)
++		return; // tolerate missing resources (modded paks)
++
+ 	theX += mTransX;
+ 	theY += mTransY;
+ 
+@@ -504,17 +543,26 @@ void Graphics::DrawImageRotatedF(Image* theImage, float theX, float theY, double
+ 
+ void Graphics::DrawImageMatrix(Image* theImage, const SexyMatrix3 &theMatrix, float x, float y)
+ {
++	if (theImage == nullptr)
++		return; // tolerate missing resources (modded paks)
++
+ 	Rect aSrcRect(0,0,theImage->mWidth,theImage->mHeight);
+ 	mDestImage->BltMatrix(theImage,x+mTransX,y+mTransY,theMatrix,mClipRect,mColorizeImages?mColor:Color::White,mDrawMode,aSrcRect,mLinearBlend);
+ }
+ 
+ void Graphics::DrawImageMatrix(Image* theImage, const SexyMatrix3 &theMatrix, const Rect &theSrcRect, float x, float y)
+ {
++	if (theImage == nullptr)
++		return; // tolerate missing resources (modded paks)
++
+ 	mDestImage->BltMatrix(theImage,x+mTransX,y+mTransY,theMatrix,mClipRect,mColorizeImages?mColor:Color::White,mDrawMode,theSrcRect,mLinearBlend);
+ }
+ 
+ void Graphics::DrawImageTransformHelper(Image* theImage, const Transform &theTransform, const Rect &theSrcRect, float x, float y, bool useFloat)
+ {
++	if (theImage == nullptr)
++		return; // tolerate missing resources (modded paks)
++
+ 	if (theTransform.mComplex || (GLImage::Check3D(mDestImage) && useFloat))
+ 	{
+ 		DrawImageMatrix(theImage,theTransform.GetMatrix(),theSrcRect,x,y);
+@@ -576,21 +624,33 @@ void Graphics::DrawImageTransformHelper(Image* theImage, const Transform &theTra
+ 
+ void Graphics::DrawImageTransform(Image* theImage, const Transform &theTransform, float x, float y)
+ {
++	if (theImage == nullptr)
++		return; // tolerate missing resources (modded paks)
++
+ 	DrawImageTransformHelper(theImage,theTransform,Rect(0,0,theImage->mWidth,theImage->mHeight),x,y,false);
+ }
+ 
+ void Graphics::DrawImageTransformF(Image* theImage, const Transform &theTransform, float x, float y)
+ {
++	if (theImage == nullptr)
++		return; // tolerate missing resources (modded paks)
++
+ 	DrawImageTransformHelper(theImage,theTransform,Rect(0,0,theImage->mWidth,theImage->mHeight),x,y,true);
+ }
+ 
+ void Graphics::DrawImageTransform(Image* theImage, const Transform &theTransform, const Rect &theSrcRect, float x, float y)
+ {
++	if (theImage == nullptr)
++		return; // tolerate missing resources (modded paks)
++
+ 	DrawImageTransformHelper(theImage,theTransform,theSrcRect,x,y,false);
+ }
+ 
+ void Graphics::DrawImageTransformF(Image* theImage, const Transform &theTransform, const Rect &theSrcRect, float x, float y)
+ {
++	if (theImage == nullptr)
++		return; // tolerate missing resources (modded paks)
++
+ 	DrawImageTransformHelper(theImage,theTransform,theSrcRect,x,y,true);
+ }
+ 
+diff --git a/src/SexyAppFramework/misc/ResourceManager.cpp b/src/SexyAppFramework/misc/ResourceManager.cpp
+index 280f312..bc2f162 100644
+--- a/src/SexyAppFramework/misc/ResourceManager.cpp
++++ b/src/SexyAppFramework/misc/ResourceManager.cpp
+@@ -26,6 +26,7 @@
+ #include <cassert>
+ #include <format>
+ #include <cstring>
++#include <cstdio>
+ #include <utility>
+ #include <cstdint>
+ #include <algorithm>
+@@ -1062,9 +1063,15 @@ _Font* ResourceManager::GetFont(const std::string &theId)
+ 		return nullptr;
+ }
+ 
++const std::string& ResourceManager::ResolveAlias(const std::string& theId) const
++{
++	auto anItr = mIdAliases.find(theId);
++	return anItr != mIdAliases.end() ? anItr->second : theId;
++}
++
+ SharedImageRef ResourceManager::GetImageThrow(const std::string &theId)
+ {
+-	ResMap::iterator anItr = mImageMap.find(theId);
++	ResMap::iterator anItr = mImageMap.find(ResolveAlias(theId));
+ 	if (anItr != mImageMap.end())
+ 	{
+ 		ImageRes *aRes = (ImageRes*)anItr->second.get();
+@@ -1076,13 +1083,18 @@ SharedImageRef ResourceManager::GetImageThrow(const std::string &theId)
+ 	}
+ 
+ 
++	if (mTolerateMissingResources)
++	{
++		fprintf(stderr, "[ResourceManager] missing image '%s' (tolerated)\n", theId.c_str());
++		return nullptr;
++	}
+ 	Fail(std::format("Image resource not found: {}", theId));
+ 	throw ResourceManagerException(GetErrorText());
+ }
+ 
+ intptr_t	ResourceManager::GetSoundThrow(const std::string &theId)
+ {
+-	ResMap::iterator anItr = mSoundMap.find(theId);
++	ResMap::iterator anItr = mSoundMap.find(ResolveAlias(theId));
+ 	if (anItr != mSoundMap.end())
+ 	{
+ 		SoundRes *aRes = (SoundRes*)anItr->second.get();
+@@ -1094,13 +1106,15 @@ intptr_t	ResourceManager::GetSoundThrow(const std::string &theId)
+ 	}
+ 
+ 
++	if (mTolerateMissingResources)
++		return -1;
+ 	Fail(std::format("Sound resource not found: {}", theId));
+ 	throw ResourceManagerException(GetErrorText());
+ }
+ 
+ _Font* ResourceManager::GetFontThrow(const std::string &theId)
+ {
+-	ResMap::iterator anItr = mFontMap.find(theId);
++	ResMap::iterator anItr = mFontMap.find(ResolveAlias(theId));
+ 	if (anItr != mFontMap.end())
+ 	{
+ 		FontRes *aRes = (FontRes*)anItr->second.get();
+@@ -1111,6 +1125,8 @@ _Font* ResourceManager::GetFontThrow(const std::string &theId)
+ 			return nullptr;
+ 	}
+ 
++	if (mTolerateMissingResources)
++		return nullptr;
+ 	Fail(std::format("Font resource not found: {}", theId));
+ 	throw ResourceManagerException(GetErrorText());
+ }
+diff --git a/src/SexyAppFramework/misc/ResourceManager.h b/src/SexyAppFramework/misc/ResourceManager.h
+index ff4e0d2..71f7ca0 100644
+--- a/src/SexyAppFramework/misc/ResourceManager.h
++++ b/src/SexyAppFramework/misc/ResourceManager.h
+@@ -142,6 +142,9 @@ public: // TODO: revert to protected
+ 	std::string				mDefaultPath;
+ 	std::string				mDefaultIdPrefix;
+ 	bool					mAllowMissingProgramResources;
++	bool					mTolerateMissingResources = false;		// Modded paks (e.g. PvZ Reseeded) may drop/rename resources
++	std::map<std::string,std::string> mIdAliases;			// requested id -> id actually present in resources.xml
++	const std::string&		ResolveAlias(const std::string& theId) const;
+ 	bool					mAllowAlreadyDefinedResources; // for reparsing file while running
+ 	bool					mHadAlreadyDefinedError;
+ 
+@@ -218,6 +221,8 @@ public:
+ 	virtual _Font*			GetFontThrow(const std::string &theId);
+ 
+ 	void					SetAllowMissingProgramImages(bool allow);
++	void					SetTolerateMissingResources(bool tolerate) { mTolerateMissingResources = tolerate; }
++	void					AddIdAlias(const std::string& theRequested, const std::string& theActual) { mIdAliases[theRequested] = theActual; }
+ 
+ 	virtual void			DeleteResources(const std::string &theGroup);
+ 	void					ReleaseTrackedResources(std::vector<std::string>& theNames);
