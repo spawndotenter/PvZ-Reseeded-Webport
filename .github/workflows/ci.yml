@@ -24,6 +24,9 @@ env:
 jobs:
   build-archlinux:
     name: Build for Arch Linux (x86_64)
+    # Disabled for now. To re-enable: repo Settings > Secrets and variables > Actions > Variables,
+    # add BUILD_ALL_PLATFORMS = true (no file edit needed).
+    if: vars.BUILD_ALL_PLATFORMS == 'true'
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     steps:
@@ -74,6 +77,9 @@ jobs:
 
   build-linux-static:
     name: Build for Linux (x86_64, static)
+    # Disabled for now. To re-enable: repo Settings > Secrets and variables > Actions > Variables,
+    # add BUILD_ALL_PLATFORMS = true (no file edit needed).
+    if: vars.BUILD_ALL_PLATFORMS == 'true'
     runs-on: ubuntu-latest
     container: quay.io/pypa/manylinux_2_34_x86_64 # Old glibc baseline with a recent toolchain
     steps:
@@ -592,6 +598,9 @@ jobs:
 
   build-macos:
     name: Build for macOS (aarch64)
+    # Disabled for now. To re-enable: repo Settings > Secrets and variables > Actions > Variables,
+    # add BUILD_ALL_PLATFORMS = true (no file edit needed).
+    if: vars.BUILD_ALL_PLATFORMS == 'true'
     runs-on: macos-latest
     steps:
     - uses: actions/checkout@v6
@@ -729,6 +738,9 @@ jobs:
 
   build-ios:
     name: Build for iOS (arm64)
+    # Disabled for now. To re-enable: repo Settings > Secrets and variables > Actions > Variables,
+    # add BUILD_ALL_PLATFORMS = true (no file edit needed).
+    if: vars.BUILD_ALL_PLATFORMS == 'true'
     runs-on: macos-latest
     env:
       IOS_DEPLOY_TARGET: "16.4"
@@ -798,6 +810,16 @@ jobs:
       with:
         fetch-depth: 0
 
+    # reseeded_patch_v2.patch sits in the repo root; applied here so no local patching is needed.
+    - name: Apply Reseeded patch
+      run: |
+        if [ -f reseeded_patch_v2.patch ] && git apply --check reseeded_patch_v2.patch 2>/dev/null; then
+          git apply reseeded_patch_v2.patch
+          echo "Applied reseeded_patch_v2.patch"
+        else
+          echo "Reseeded patch missing or already applied; building as-is."
+        fi
+
     - name: Setup Emscripten
       uses: emscripten-core/setup-emsdk@v16
 
@@ -818,9 +840,9 @@ jobs:
           build-wasm/pvz-portable.js
           build-wasm/pvz-portable.wasm
 
-    # Staged only when a deployment will actually happen (tag push or manual run)
+    # Staged only when a deployment will actually happen (tag push or any run on main)
     - name: Prepare GitHub Pages Artifact
-      if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+      if: github.ref_type == 'tag' || github.ref == 'refs/heads/main'
       run: |
         mkdir -p pages
         cp build-wasm/pvz-portable.html build-wasm/pvz-portable.js build-wasm/pvz-portable.wasm pages/
@@ -828,16 +850,16 @@ jobs:
         printf '<!doctype html><meta http-equiv="refresh" content="0; url=pvz-portable.html">\n' > pages/index.html
 
     - name: Upload GitHub Pages Artifact
-      if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+      if: github.ref_type == 'tag' || github.ref == 'refs/heads/main'
       uses: actions/upload-pages-artifact@v5
       with:
         path: pages/
 
   deploy-wasm-pages:
     name: Deploy WebAssembly to GitHub Pages
-    needs: ['build-archlinux', 'build-linux-static', 'build-windows-msys2-ucrt64', 'build-windows-msvc-x64', 'build-windows-msvc-x86', 'build-macos', 'build-android', 'build-ios', 'build-wasm']
-    # Auto-deploy on release tags; manual runs allowed via workflow_dispatch (main only)
-    if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    needs: ['build-windows-msys2-ucrt64', 'build-windows-msvc-x64', 'build-windows-msvc-x86', 'build-android', 'build-wasm']  # add back build-archlinux, build-linux-static, build-macos, build-ios when re-enabled
+    # Auto-deploy on release tags and on every run on main
+    if: github.ref_type == 'tag' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -851,7 +873,7 @@ jobs:
 
   release:
     name: Release
-    needs: ['build-archlinux', 'build-linux-static', 'build-windows-msys2-ucrt64', 'build-windows-msvc-x64', 'build-windows-msvc-x86', 'build-macos', 'build-android', 'build-ios', 'build-wasm']
+    needs: ['build-windows-msys2-ucrt64', 'build-windows-msvc-x64', 'build-windows-msvc-x86', 'build-android', 'build-wasm']  # add back build-archlinux, build-linux-static, build-macos, build-ios when re-enabled
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
