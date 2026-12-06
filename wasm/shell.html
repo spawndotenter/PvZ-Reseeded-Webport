@@ -213,6 +213,60 @@ canvas#canvas {
 </div>
 <textarea id="pvz-soft-keyboard" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done"></textarea>
 
+<!-- On-page debug log: captures console output, errors and startup steps so failures can be read without devtools -->
+<style>
+#debug-toggle{position:fixed;left:6px;bottom:6px;z-index:100000;font:12px monospace;padding:4px 8px;background:#222;color:#4ecca3;border:1px solid #4ecca3;border-radius:4px;opacity:.85;cursor:pointer}
+#debug-panel{display:none;position:fixed;left:0;right:0;bottom:0;height:50vh;z-index:100001;background:rgba(0,0,0,.95);color:#ddd;font:12px/1.35 monospace;border-top:2px solid #4ecca3;flex-direction:column}
+#debug-panel.open{display:flex}
+#debug-bar{display:flex;gap:8px;padding:6px;background:#111}
+#debug-bar button{font:12px monospace;padding:4px 10px;background:#222;color:#4ecca3;border:1px solid #4ecca3;border-radius:4px;cursor:pointer}
+#debug-log{flex:1;overflow:auto;margin:0;padding:6px;white-space:pre-wrap;word-break:break-all;-webkit-user-select:text;user-select:text}
+</style>
+<button id="debug-toggle">Debug log</button>
+<div id="debug-panel">
+    <div id="debug-bar"><button id="debug-copy">Copy</button><button id="debug-clear">Clear</button><button id="debug-close">Close</button></div>
+    <pre id="debug-log"></pre>
+</div>
+<script>
+(function() {
+    var lines = [], MAX = 600;
+    var panel = document.getElementById('debug-panel');
+    var logEl = document.getElementById('debug-log');
+    function render() { logEl.textContent = lines.join('\n'); logEl.scrollTop = logEl.scrollHeight; }
+    window.pvzLog = function(level, msg, open) {
+        lines.push('[' + (performance.now() / 1000).toFixed(1) + 's][' + level + '] ' + msg);
+        if (lines.length > MAX) lines.splice(0, lines.length - MAX);
+        if (open) panel.classList.add('open');
+        if (panel.classList.contains('open')) render();
+    };
+    document.getElementById('debug-toggle').onclick = function() { panel.classList.add('open'); render(); };
+    document.getElementById('debug-close').onclick = function() { panel.classList.remove('open'); };
+    document.getElementById('debug-clear').onclick = function() { lines = []; render(); };
+    document.getElementById('debug-copy').onclick = function() {
+        var text = lines.join('\n');
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(function() {});
+        var r = document.createRange(); r.selectNodeContents(logEl);
+        var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    };
+    function fmt(a) {
+        if (a && a.stack) return a.stack;
+        if (typeof a === 'object') { try { return JSON.stringify(a); } catch (e) { return String(a); } }
+        return String(a);
+    }
+    ['log', 'info', 'warn', 'error'].forEach(function(k) {
+        var orig = console[k].bind(console);
+        console[k] = function() {
+            try { window.pvzLog(k, Array.prototype.map.call(arguments, fmt).join(' '), k === 'error'); } catch (e) {}
+            orig.apply(null, arguments);
+        };
+    });
+    window.addEventListener('error', function(e) { console.error('Uncaught:', e.message, (e.filename || '') + ':' + (e.lineno || '')); });
+    window.addEventListener('unhandledrejection', function(e) { var r = e.reason; console.error('Unhandled rejection:', r && (r.stack || r.message) || r); });
+    var pm = performance.memory ? ' jsHeapLimit=' + (performance.memory.jsHeapSizeLimit / 1048576 | 0) + 'MB' : '';
+    window.pvzLog('info', navigator.userAgent + ' deviceMemory=' + (navigator.deviceMemory || '?') + 'GB cores=' + navigator.hardwareConcurrency + pm);
+})();
+</script>
+
 <!-- Module must be defined BEFORE the Emscripten glue script -->
 <script>
 window.moduleReadyPromise = new Promise(function(resolve, reject) {
@@ -227,6 +281,7 @@ var Module = {
         window._resolveModuleReady();
     },
     onAbort: function(what) {
+        console.error('Emscripten abort:', what);
         window._rejectModuleReady(new Error(what));
     },
     print: function(text) { console.log(text); },
@@ -520,6 +575,7 @@ async function startGame() {
         const files = Array.from(collectedFiles.entries());
         let processedBytes = 0;
         const totalBytes = files.reduce((sum, [, file]) => sum + file.size, 0);
+        window.pvzLog('info', 'Writing ' + files.length + ' files, ' + (totalBytes / 1048576).toFixed(1) + ' MiB: ' + files.slice(0, 8).map(([p, f]) => p + ' (' + (f.size / 1048576).toFixed(1) + 'MB)').join(', ') + (files.length > 8 ? ', ...' : ''));
 
         for (let i = 0; i < files.length; i++) {
             const [path, file] = files[i];
@@ -537,12 +593,15 @@ async function startGame() {
             }
             Module.FS.writeFile('/' + path, data);
             processedBytes += file.size;
+            if (file.size > 20 * 1048576) window.pvzLog('info', 'Wrote ' + path + ' (' + (file.size / 1048576).toFixed(1) + ' MiB)');
 
             if ((i + 1) % 4 === 0) await new Promise(r => setTimeout(r, 0));
         }
 
+        window.pvzLog('info', 'All resources written; restoring saved data');
         loadStatus.textContent = 'Restoring saved data…';
         await ensureSaveFsReady();
+        window.pvzLog('info', 'Save storage ready; starting game' + (Module.HEAP8 ? ' (wasm heap ' + (Module.HEAP8.length / 1048576 | 0) + ' MiB)' : ''));
 
         document.body.classList.remove('upload-mode');
         document.body.classList.add('game-mode');
@@ -557,11 +616,18 @@ async function startGame() {
         lastSaveSyncAt = Date.now();
         startSaveAutosync();
         Module.callMain([]);
+        window.pvzLog('info', 'callMain returned');
 
         collectedFiles.clear();
         fileInput.value = '';
         resourceZipInput.value = '';
     } catch (e) {
+        let detail = e && e.stack ? e.stack : String(e);
+        if (typeof e === 'number' && typeof Module.getExceptionMessage === 'function') {
+            try { detail = 'C++ exception: ' + Module.getExceptionMessage(e).join(': '); } catch (_) {}
+        }
+        window.pvzLog('ERROR', 'startGame failed (' + typeof e + '): ' + (e && e.message || e) + '\n' + detail
+            + (Module.HEAP8 ? '\nwasm heap ' + (Module.HEAP8.length / 1048576 | 0) + ' MiB' : ''), true);
         console.error('Failed to start game:', e);
         loadStatus.textContent = 'Error: ' + (e.message || e);
         loadStatus.classList.add('has-error');
