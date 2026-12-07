@@ -595,19 +595,47 @@ async function readPakIndex(pakFile) {
     }
 }
 
+// Names the game requests (vanilla/Portable casing) that differ in case from Reseeded's pak.
+const COMPILED_NAME_ALIASES = [
+    'compiled/particles/FireBallDeath.xml.compiled',
+    'compiled/particles/IceBallDeath.xml.compiled',
+    'compiled/particles/melonimpact.xml.compiled',
+    'compiled/reanim/Credits_AnyHour.reanim.compiled',
+    'compiled/reanim/FumeShroom.reanim.compiled',
+    'compiled/reanim/HypnoShroom.reanim.compiled',
+    'compiled/reanim/IceShroom.reanim.compiled',
+    'compiled/reanim/LilyPad.reanim.compiled',
+    'compiled/reanim/PuffShroom.reanim.compiled',
+    'compiled/reanim/treeofWisdom.reanim.compiled',
+    'compiled/reanim/TwinSunflower.reanim.compiled',
+    'compiled/reanim/Zombie_credits_conehead.reanim.compiled',
+    'compiled/reanim/Zombie_credits_screendoor.reanim.compiled',
+    'compiled/reanim/Zombie_digger.reanim.compiled',
+    'compiled/reanim/Zombie_flagpole.reanim.compiled'
+];
+
 // Copies every compiled/* file out of the pak as a loose file, because the game's compiled-file
 // reader uses plain file access and cannot see inside the pak.
 async function extractCompiledFromPak(pakFile, writeFile) {
     const entries = await readPakIndex(pakFile);
     let count = 0, bytes = 0;
+    const byLower = new Map();
     for (const e of entries) {
         if (!/^compiled\//i.test(e.name) || e.size === 0) continue;
         const data = new Uint8Array(await pakFile.slice(e.offset, e.offset + e.size).arrayBuffer());
         for (let i = 0; i < data.length; i++) data[i] ^= 0xF7;
         writeFile(e.name, data);
+        byLower.set(e.name.toLowerCase(), data);
         count++; bytes += e.size;
     }
-    return { count, bytes, total: entries.length };
+    // Windows ignores letter case but the browser's file system does not, and the game asks for
+    // some names with different casing than the pak stores (e.g. IceShroom vs Iceshroom).
+    let aliased = 0;
+    for (const alias of COMPILED_NAME_ALIASES) {
+        const data = byLower.get(alias.toLowerCase());
+        if (data && !entries.some(e => e.name === alias)) { writeFile(alias, data); aliased++; }
+    }
+    return { count, bytes, total: entries.length, aliased };
 }
 
 function writeVirtualFile(path, data) {
@@ -663,7 +691,7 @@ async function startGame() {
             try {
                 loadStatus.textContent = 'Preparing compiled animation data…';
                 const r = await extractCompiledFromPak(pakEntry, writeVirtualFile);
-                window.pvzLog('info', 'Extracted ' + r.count + ' compiled/* files (' + (r.bytes / 1048576).toFixed(1) + ' MiB) from main.pak (' + r.total + ' entries)');
+                window.pvzLog('info', 'Extracted ' + r.count + ' compiled/* files (' + (r.bytes / 1048576).toFixed(1) + ' MiB) + ' + r.aliased + ' case aliases from main.pak (' + r.total + ' entries)');
             } catch (e) {
                 window.pvzLog('warn', 'Could not extract compiled files from main.pak: ' + (e && e.message ? e.message : e));
             }
