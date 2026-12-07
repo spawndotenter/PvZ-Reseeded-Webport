@@ -562,6 +562,64 @@ function startSaveAutosync() {
     }, SAVE_SYNC_INTERVAL_MS);
 }
 
+// Reads the index of a PopCap main.pak (XOR 0xF7) and returns entries {name,size,offset}.
+async function readPakIndex(pakFile) {
+    const XOR = 0xF7;
+    let chunk = 1 << 20;                       // index is ~150 KB for Reseeded; grow if ever needed
+    for (;;) {
+        const len = Math.min(chunk, pakFile.size);
+        const b = new Uint8Array(await pakFile.slice(0, len).arrayBuffer());
+        const entries = [];
+        let pos = 8, ok = false, short = false;
+        const u32 = p => ((b[p] ^ XOR) | ((b[p + 1] ^ XOR) << 8) | ((b[p + 2] ^ XOR) << 16) | ((b[p + 3] ^ XOR) << 24)) >>> 0;
+        if (len < 8 || u32(0) !== 0xBAC04AC0) throw new Error('not a PopCap pak (bad magic)');
+        while (true) {
+            if (pos + 2 > len) { short = true; break; }
+            const flag = b[pos++] ^ XOR;
+            if (flag & 0x80) { ok = true; break; }
+            const n = b[pos++] ^ XOR;
+            if (pos + n + 12 > len) { short = true; break; }
+            let name = '';
+            for (let i = 0; i < n; i++) name += String.fromCharCode(b[pos + i] ^ XOR);
+            pos += n;
+            const size = u32(pos); pos += 4 + 8;   // size, then 8-byte file time
+            entries.push({ name: name.replace(/\\/g, '/'), size });
+        }
+        if (ok) {
+            let off = pos;
+            for (const e of entries) { e.offset = off; off += e.size; }
+            return entries;
+        }
+        if (short && len < pakFile.size) { chunk *= 4; continue; }
+        throw new Error('pak index is truncated or corrupt');
+    }
+}
+
+// Copies every compiled/* file out of the pak as a loose file, because the game's compiled-file
+// reader uses plain file access and cannot see inside the pak.
+async function extractCompiledFromPak(pakFile, writeFile) {
+    const entries = await readPakIndex(pakFile);
+    let count = 0, bytes = 0;
+    for (const e of entries) {
+        if (!/^compiled\//i.test(e.name) || e.size === 0) continue;
+        const data = new Uint8Array(await pakFile.slice(e.offset, e.offset + e.size).arrayBuffer());
+        for (let i = 0; i < data.length; i++) data[i] ^= 0xF7;
+        writeFile(e.name, data);
+        count++; bytes += e.size;
+    }
+    return { count, bytes, total: entries.length };
+}
+
+function writeVirtualFile(path, data) {
+    const parts = path.split('/');
+    let dir = '';
+    for (let j = 0; j < parts.length - 1; j++) {
+        dir += '/' + parts[j];
+        try { Module.FS.mkdir(dir); } catch (e) {}
+    }
+    Module.FS.writeFile('/' + path, data);
+}
+
 async function startGame() {
     dropZone.classList.remove('ready');
     dropZone.classList.add('loading');
@@ -596,6 +654,19 @@ async function startGame() {
             if (file.size > 20 * 1048576) window.pvzLog('info', 'Wrote ' + path + ' (' + (file.size / 1048576).toFixed(1) + ' MiB)');
 
             if ((i + 1) % 4 === 0) await new Promise(r => setTimeout(r, 0));
+        }
+
+        // Mods such as PvZ Reseeded ship animations only as compiled/* files inside main.pak.
+        // The game reads compiled files with plain file access, so expose them as loose files.
+        const pakEntry = collectedFiles.get('main.pak');
+        if (pakEntry) {
+            try {
+                loadStatus.textContent = 'Preparing compiled animation data…';
+                const r = await extractCompiledFromPak(pakEntry, writeVirtualFile);
+                window.pvzLog('info', 'Extracted ' + r.count + ' compiled/* files (' + (r.bytes / 1048576).toFixed(1) + ' MiB) from main.pak (' + r.total + ' entries)');
+            } catch (e) {
+                window.pvzLog('warn', 'Could not extract compiled files from main.pak: ' + (e && e.message ? e.message : e));
+            }
         }
 
         window.pvzLog('info', 'All resources written; restoring saved data');
